@@ -7,15 +7,17 @@ import android.graphics.Bitmap;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.View;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.ProgressBar;
-import android.widget.Toast;
+import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
@@ -28,6 +30,7 @@ public class MainActivity extends AppCompatActivity {
     private ProgressBar progressBar;
     private String currentUrl = "https://sanad.site.je";
     private static final String APP_DOMAIN = "sanad.site.je";
+    private boolean isLoadingError = false;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -48,12 +51,24 @@ public class MainActivity extends AppCompatActivity {
         webView.getSettings().setSupportZoom(true);
         webView.getSettings().setAllowFileAccess(false);
         webView.getSettings().setAllowContentAccess(false);
-
+        webView.getSettings().setMixedContentMode(WebView.getSettings().getMixedContentMode());
+        webView.getSettings().setUserAgentString(webView.getSettings().getUserAgentString() + " SanadApp/1.0");
 
         webView.setWebViewClient(new SanadWebViewClient());
         webView.setWebChromeClient(new SanadWebChromeClient());
 
-        swipeRefreshLayout.setOnRefreshListener(() -> webView.reload());
+        swipeRefreshLayout.setOnRefreshListener(() -> {
+            if (!isLoadingError) {
+                webView.reload();
+            } else {
+                isLoadingError = false;
+                webView.loadUrl(currentUrl);
+            }
+        });
+
+        swipeRefreshLayout.setOnChildScrollUpCallback((parent, child) ->
+                webView.getScrollY() > 0 || webView.getScaleY() > 1.0f
+        );
 
         if (savedInstanceState != null) {
             webView.restoreState(savedInstanceState);
@@ -83,10 +98,10 @@ public class MainActivity extends AppCompatActivity {
             webView.goBack();
         } else {
             new AlertDialog.Builder(this)
-                    .setTitle(R.string.app_name)
-                    .setMessage(R.string.exit_confirm)
-                    .setPositiveButton(R.string.yes, (dialog, which) -> finish())
-                    .setNegativeButton(R.string.no, null)
+                    .setTitle("سند")
+                    .setMessage("هل تريد الخروج من التطبيق؟")
+                    .setPositiveButton("نعم", (dialog, which) -> finish())
+                    .setNegativeButton("لا", null)
                     .show();
         }
     }
@@ -97,13 +112,17 @@ public class MainActivity extends AppCompatActivity {
             String url = request.getUrl().toString();
 
             if (url.startsWith("tel:") || url.startsWith("mailto:") || url.startsWith("sms:")) {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                } catch (Exception ignored) {}
                 return true;
             }
 
-            if (!request.getUrl().getHost().equals(APP_DOMAIN)) {
-                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-                startActivity(intent);
+            if (request.getUrl().getHost() == null || !request.getUrl().getHost().equals(APP_DOMAIN)) {
+                try {
+                    Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                    startActivity(intent);
+                } catch (Exception ignored) {}
                 return true;
             }
 
@@ -114,29 +133,49 @@ public class MainActivity extends AppCompatActivity {
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
             super.onPageStarted(view, url, favicon);
             currentUrl = url;
-            if (!isNetworkAvailable()) {
-                Toast.makeText(MainActivity.this, R.string.no_internet, Toast.LENGTH_SHORT).show();
-            }
+            isLoadingError = false;
         }
 
         @Override
         public void onPageFinished(WebView view, String url) {
             super.onPageFinished(view, url);
             swipeRefreshLayout.setRefreshing(false);
+
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    String title = view.getTitle();
+                    if (title != null && !title.isEmpty() && !title.startsWith("http")) {
+                        setTitle(title);
+                    }
+                }
+            });
         }
 
         @Override
-        public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
-            super.onReceivedError(view, errorCode, description, failingUrl);
-            swipeRefreshLayout.setRefreshing(false);
-            if (!failingUrl.equals(currentUrl)) return;
+        public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+            super.onReceivedError(view, request, error);
 
-            String errorHtml = "<html><body style='direction:rtl;text-align:center;padding:40px;font-family:Tajawal,sans-serif;background:#f8fafc;'>"
-                    + "<h2 style='color:#2563eb;'>تعذر الاتصال</h2>"
-                    + "<p style='color:#64748b;'>تأكد من اتصالك بالإنترنت</p>"
-                    + "<button onclick='location.reload()' style='background:#2563eb;color:white;border:none;padding:12px 32px;border-radius:8px;font-size:16px;'>أعد المحاولة</button>"
-                    + "</body></html>";
-            view.loadDataWithBaseURL(null, errorHtml, "text/html", "UTF-8", null);
+            if (request.getUrl() != null && request.getUrl().toString().equals(currentUrl)
+                    && error.getErrorCode() != ERROR_HOST_LOOKUP) {
+                return;
+            }
+
+            if (request.isForMainFrame()) {
+                isLoadingError = true;
+                swipeRefreshLayout.setRefreshing(false);
+            }
+        }
+
+        @Override
+        public void onReceivedHttpError(WebView view, WebResourceRequest request,
+                                          android.webkit.WebResourceResponse errorResponse) {
+            super.onReceivedHttpError(view, request, errorResponse);
+            if (request.isForMainFrame()) {
+                int code = errorResponse.getStatusCode();
+                if (code == 404) {
+                    view.loadUrl(currentUrl);
+                }
+            }
         }
     }
 
@@ -156,7 +195,7 @@ public class MainActivity extends AppCompatActivity {
         @Override
         public void onReceivedTitle(WebView view, String title) {
             super.onReceivedTitle(view, title);
-            if (title != null && !title.isEmpty()) {
+            if (title != null && !title.isEmpty() && !title.startsWith("http")) {
                 setTitle(title);
             }
         }
@@ -164,6 +203,7 @@ public class MainActivity extends AppCompatActivity {
 
     private boolean isNetworkAvailable() {
         ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm == null) return false;
         NetworkInfo networkInfo = cm.getActiveNetworkInfo();
         return networkInfo != null && networkInfo.isConnected();
     }

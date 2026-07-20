@@ -24,11 +24,22 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Build APK
-        run: ./gradlew assembleDebug
+      - name: Create keystore for signing
+        run: |
+          keytool -genkey -v \
+            -keystore app/sanad-keystore.jks \
+            -alias sanad \
+            -keyalg RSA -keysize 2048 \
+            -validity 10000 \
+            -storepass SanadApp2024 \
+            -keypass SanadApp2024 \
+            -dname "CN=Sanad, OU=Development, O=Sanad, L=Unknown, ST=Unknown, C=SY"
+
+      - name: Build APK (signed release)
+        run: ./gradlew assembleRelease
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: sanad-app-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: sanad-app-release
+          path: app/build/outputs/apk/release/app-release.apk
