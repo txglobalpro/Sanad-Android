@@ -51,7 +51,7 @@ public class MainActivity extends AppCompatActivity {
         webView.getSettings().setSupportZoom(true);
         webView.getSettings().setAllowFileAccess(false);
         webView.getSettings().setAllowContentAccess(false);
-        webView.getSettings().setMixedContentMode(WebView.getSettings().getMixedContentMode());
+
         webView.getSettings().setUserAgentString(webView.getSettings().getUserAgentString() + " SanadApp/1.0");
 
         webView.setWebViewClient(new SanadWebViewClient());
