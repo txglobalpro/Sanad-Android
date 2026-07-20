@@ -48,7 +48,7 @@ public class MainActivity extends AppCompatActivity {
         webView.getSettings().setSupportZoom(true);
         webView.getSettings().setAllowFileAccess(false);
         webView.getSettings().setAllowContentAccess(false);
-        webView.getSettings().setCacheMode(WebView.LOAD_DEFAULT);
+
 
         webView.setWebViewClient(new SanadWebViewClient());
         webView.setWebChromeClient(new SanadWebChromeClient());
